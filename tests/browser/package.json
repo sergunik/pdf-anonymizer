@@ -1,0 +1,11 @@
+{
+  "name": "pdf-anonymizer-browser-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tsc --noEmit -p tsconfig.json && node run.mjs"
+  },
+  "dependencies": {
+    "@bioreport/pdf-anonymizer": "file:../.."
+  }
+}

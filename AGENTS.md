@@ -13,7 +13,10 @@
 
 ## Git
 
-- Obtain explicit user approval for the specific operation before running Git commands or deleting tracked files. This includes staging, committing, pushing, creating branches, and deleting branches or tags.
+- The following commands are pre-approved in this project.
+  - Read-only checks with `git status`, `git diff` (including `git diff --check`), `git ls-files`, `git branch --show-current`, `git log`, and `git reflog` (display only).
+  - `git fetch origin main` and `git switch -c <branch> origin/main`, using a branch name allowed by the project branch rules.
+- Obtain explicit user approval for any other Git operation or deletion of tracked files. This includes staging, committing, pushing, and deleting branches or tags.
 
 ## Documentation
 
