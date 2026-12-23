@@ -1,7 +1,13 @@
 {
   "name": "@bioreport/pdf-anonymizer",
   "version": "0.1.0",
+  "description": "Redact lab reports locally in the browser and export searchable PDFs.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sergunik/pdf-anonymizer.git"
+  },
+  "bugs": "https://github.com/sergunik/pdf-anonymizer/issues",
   "type": "module",
   "files": [
     "dist",
