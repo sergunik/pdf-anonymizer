@@ -1,5 +1,6 @@
+import { buildPlan } from './core/plan.js'
 import { AnonymizeError, type AnonymizeErrorCode } from './errors.js'
-import type { PageText, PdfReader } from './pdf.js'
+import type { PdfAdapter } from './pdf.js'
 
 export interface AnonymizeOptions {
   sensitiveWords?: readonly string[]
@@ -12,24 +13,37 @@ export interface AnonymizeResult {
   warnings: string[]
 }
 
-export async function withPdf<T>(
+export async function anonymizePdf(
   file: File | Blob,
-  reader: PdfReader,
-  process: (pages: readonly PageText[]) => Promise<T>,
-): Promise<T> {
+  adapter: PdfAdapter,
+  options?: AnonymizeOptions,
+): Promise<AnonymizeResult> {
   let fallback: AnonymizeErrorCode = 'INVALID_PDF'
   let failed = false
   try {
-    await reader.open(new Uint8Array(await file.arrayBuffer()))
+    await adapter.open(new Uint8Array(await file.arrayBuffer()))
     fallback = 'UNSUPPORTED_PDF'
-    const pages = await reader.read()
-    return await process(pages)
+    const pages = await adapter.read()
+    const plan = buildPlan(pages, options?.sensitiveWords)
+    const bytes = await adapter.write(plan)
+    fallback = 'VERIFICATION_FAILED'
+    await adapter.verify(bytes, plan)
+
+    const warnings = ['VISUAL_CODES_NOT_CHECKED']
+    if (!plan.length) warnings.unshift('NO_MATCHES')
+    return {
+      file: new Blob([bytes], { type: 'application/pdf' }),
+      redactions: plan.length,
+      pages: pages.length,
+      warnings,
+    }
   } catch (error) {
     failed = true
-    throw error instanceof AnonymizeError ? error : new AnonymizeError(fallback)
+    if (fallback !== 'VERIFICATION_FAILED' && error instanceof AnonymizeError) throw error
+    throw new AnonymizeError(fallback)
   } finally {
     try {
-      await reader.close()
+      await adapter.close()
     } catch {
       if (!failed) throw new AnonymizeError('UNSUPPORTED_PDF')
     }
