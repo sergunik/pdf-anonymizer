@@ -1,18 +1,14 @@
 # @bioreport/pdf-anonymizer
 
-Create a searchable, redacted copy of a lab report in the browser. The library replaces matched text with labels, strips metadata, annotations, bookmarks and attachments, and verifies the rewritten PDF. Processing stays local and works offline once the app has loaded.
+[![npm version](https://img.shields.io/npm/v/@bioreport/pdf-anonymizer)](https://www.npmjs.com/package/@bioreport/pdf-anonymizer)
 
-**Review every page before sharing.** Names and addresses need dictionary entries. Unrecognized identifiers, text in images, QR codes and barcodes can remain. Repeated labels reveal which values were identical.
+Redact personal information from lab report PDFs in the browser and keep the result searchable. The library replaces matched text with labels, strips metadata, annotations, bookmarks and attachments, and verifies the rewritten PDF. Processing stays local and works offline once the app has loaded.
 
 ## Install
-
-Once the package is published to npm, install it in your browser app.
 
 ```sh
 npm install @bioreport/pdf-anonymizer
 ```
-
-To install from a checkout, run `npm ci` and `npm pack` at the repository root, then run `npm install /path/to/bioreport-pdf-anonymizer-0.1.0.tgz` in your app.
 
 ## Use
 
@@ -22,11 +18,13 @@ Bundle the ESM package for a browser with Web Workers and WebAssembly. Pass the 
 import { anonymize } from '@bioreport/pdf-anonymizer'
 
 const result = await anonymize(originalFile, {
-  sensitiveWords: ['Олена Мельник'],
+  sensitiveWords: ['Adam Miller'],
 })
 ```
 
-The built-in rules match emails, phone numbers, numeric dates and IDs of 6–20 digits in Ukrainian, English, French and German. The optional `sensitiveWords` list matches literal whole words or phrases, ignoring case. If the list changes, call `anonymize` again with the original PDF and the full updated list.
+The built-in rules match emails, phone numbers, numeric dates and IDs of 6–20 digits in Ukrainian, English, French and German. Add names and addresses to `sensitiveWords`, which matches whole words or phrases regardless of case. If the list changes, call `anonymize` again with the original PDF and the full updated list.
+
+**Check the PDF before sharing it.** The rules can miss personal details. Images, QR codes and barcodes can still contain sensitive information, and matching labels can show where the same value appeared.
 
 Offer `result.file` (a PDF `Blob`) for download. `result.pages` counts pages and `result.redactions` counts replacements after merging overlaps. `result.warnings` includes `VISUAL_CODES_NOT_CHECKED` and adds `NO_MATCHES` when there are no text replacements.
 
