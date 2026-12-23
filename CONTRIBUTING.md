@@ -15,8 +15,8 @@ npm test
 
 On Linux, pass `--with-deps` to the Playwright install command if you need Chromium's system dependencies. `npm test` builds the package and runs the Node.js and offline Chromium tests.
 
-## Add a synthetic report
+## Test detection changes
 
-For detection changes, add a case to [`tests/fixtures/reports.mjs`](tests/fixtures/reports.mjs). Supply page text, values that should remain, and expected replacements. Offsets count UTF-16 code units on NFC-normalized text, with a zero-based start and an exclusive end. The tests generate the PDF.
+If a change affects what gets redacted, add or update a focused test. A short text example usually works. When the issue depends on PDF layout, use a synthetic case in [`tests/fixtures/reports.mjs`](tests/fixtures/reports.mjs). The tests generate the PDF from the example text.
 
-Run `npm run eval` for rule changes and summarize any changes in detection counts, processing time or file size in the pull request.
+For rule changes, run `npm run eval` and mention any changes in the results in your pull request.
