@@ -2,12 +2,19 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildPlan } from '../dist/core/plan.js'
 import { createDictionaryDetector } from '../dist/core/sensitive-words.js'
+import { detections } from './fixtures/detections.mjs'
 import { expectedPages, reports } from './fixtures/reports.mjs'
 
 function plan(pages, words) {
   const input = pages.map((text, index) => ({ page: index + 1, text }))
   return buildPlan(input, words).map(({ page, start, end, type, placeholder }) =>
     [page, start, end, type, placeholder])
+}
+
+for (const [name, { pages, sensitiveWords, expected }] of Object.entries(detections)) {
+  test(`detection: ${name}`, () => {
+    assert.deepEqual(plan(pages, sensitiveWords), expected)
+  })
 }
 
 for (const [name, report] of Object.entries(reports)) {
@@ -22,7 +29,7 @@ for (const [name, report] of Object.entries(reports)) {
 
 test('only explicit dictionary entries apply and each call starts fresh', () => {
   const original = ['Smith, Jones, SMITH, 123456']
-  const automatic = [[1, 21, 27, 'id', 'number_1']]
+  const automatic = [[1, 21, 27, 'number', 'number_1']]
   assert.deepEqual(plan(original), automatic)
   assert.deepEqual(plan(original, ['Jones', 'Smith']), [
     [1, 0, 5, 'person', 'person_1'],
@@ -66,10 +73,10 @@ test('dictionary chains bridge automatic ranges and retain the first automatic t
   const words = ['Code 123456', '123456 and', 'and 2024', 'Code']
   const text = 'Code 123456 and 2024-10-02'
   assert.deepEqual(plan([text, '654321, 2024-10-02', text], words), [
-    [1, 0, 26, 'id', 'number_1'],
-    [2, 0, 6, 'id', 'number_2'],
+    [1, 0, 26, 'number', 'number_1'],
+    [2, 0, 6, 'number', 'number_2'],
     [2, 8, 18, 'date', 'date_1'],
-    [3, 0, 26, 'id', 'number_1'],
+    [3, 0, 26, 'number', 'number_1'],
   ])
 })
 
@@ -86,12 +93,12 @@ test('the same key reuses its first label even when the automatic type changes',
   // Three spaces invalidate the second phone, leaving its ID inside the dictionary term.
   assert.deepEqual(plan(['+1234567, +1234567   0, 654321'], ['+1234567']), [
     [1, 0, 8, 'phone', 'phone_1'],
-    [1, 10, 18, 'id', 'phone_1'],
-    [1, 24, 30, 'id', 'number_1'],
+    [1, 10, 18, 'number', 'phone_1'],
+    [1, 24, 30, 'number', 'number_1'],
   ])
 })
 
-test('an immutable plan contains only ranges, types and browser labels in document order', () => {
+test('an immutable plan contains only ranges, types and labels in document order', () => {
   const pages = Object.freeze([
     { page: 2, text: 'OTHER@test.de, МЕЛЬНИК' },
     { page: 1, text: 'a@b.fr, Мельник' },

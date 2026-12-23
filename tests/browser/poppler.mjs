@@ -4,7 +4,7 @@ import { rmSync } from 'node:fs'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { standardFontProgram } from '@embedpdf/core-fonts'
 import { PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib'
-import { controls, fixture } from '../embedpdf/fixtures.mjs'
+import { controls, fixture } from '../fixtures/cleanup.mjs'
 import { reportReference } from '../fixtures/pdf.mjs'
 
 // Keep Poppler's Helvetica substitution independent of installed system fonts.
@@ -79,13 +79,11 @@ export async function checkFixture(input, output, test) {
   assert.equal(text.match(/person_1/g)?.length ?? 0, test.words.length ? 1 : 0)
   const labels = [...content.matchAll(/\/Helv (\d+) Tf\s+[\d.]+ [\d.]+ Td\s+\(person_1\) Tj/g)]
   assert.deepEqual(labels.map(match => Number(match[1])), test.words.length ? [test.size ?? 10] : [])
-  // The API measures 12 pt Helvetica glyphs starting at x=78, with a top 11.34 pt above the baseline.
-  const position = { x: 78, y: 40 + 24 * (test.target ?? 0) - 11.34 }
-  const reference = render(fixture(test, position))
+  const reference = render(fixture(test, true))
   const actual = render(output)
   if (test.touchesBorder) {
     // PDFium converts the intersected 1 pt stroke to a filled path. Only that stroke may differ.
-    const right = 78 + test.regions[0].width
+    const right = 78 + test.widths[0]
     for (const { x, top: y } of differences(actual, reference, 320, 120)) {
       const edge = Math.min(Math.abs(x - 74), Math.abs(x - right), Math.abs(y - 24), Math.abs(y - 46))
       assert.ok(x >= 73.5 && x <= right + 0.5 && y >= 23.5 && y <= 46.5 && edge <= 0.5)

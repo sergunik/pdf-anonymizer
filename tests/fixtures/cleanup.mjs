@@ -1,32 +1,32 @@
-export const label = 'person_1'
 export const controls = ['Patient:', 'Glucose 5.2 mmol/L', 'Calcium 2.30 mmol/L']
 
-const first = { x: 76, y: 26, width: 88, height: 18 }
-const second = { ...first, y: 50 }
+const patient = { words: ['Alexandra'], widths: [88] }
+const minimum = { size: 8, widths: [36] }
+const medium = { size: 9, widths: [40] }
 
-const patient = { words: ['Alexandra'], regions: [first] }
-const narrow = { ...first, width: 18 }
+export const narrow = { words: ['Jo'], widths: [18] }
+export const fontXmp = { ...patient, xmp: 'font' }
+export const multiline = { name: 'multiline', words: ['Alexandra', 'Silverstone'], widths: [88, 88] }
 
-export const cases = [
-  { name: 'multiline', words: ['Alexandra', 'Silverstone'], regions: [first, second] },
-  { name: 'second-line', target: 1, words: ['Jo', 'Silverstone'], regions: [narrow, second] },
-  { name: 'minimum', size: 8, words: ['Lane'], regions: [{ ...first, width: 36 }] },
-  { name: 'medium', size: 9, words: ['Lane'], regions: [{ ...first, width: 40 }] },
-  { name: 'narrow', reject: true, words: ['Jo'], regions: [narrow] },
+export const cleanupCases = [
+  multiline,
+  { name: 'second-line', target: 1, words: ['Jo', 'Silverstone'], widths: [18, 88] },
   { name: 'rotated', ...patient, rotation: 90 },
   { name: 'history', ...patient, history: true },
-  { name: 'no-match', words: [], regions: [] },
   { name: 'xmp', ...patient, xmp: 'catalog' },
-  { name: 'direct', ...patient, xmp: 'catalog', direct: true, reject: true },
   { name: 'page-xmp', ...patient, xmp: 'page' },
-  { name: 'font-xmp', ...patient, xmp: 'font', reject: true },
+  { name: 'no-match', words: [], widths: [], xmp: 'catalog', history: true },
+  { name: 'minimum', ...minimum, words: ['James'] },
+  { name: 'medium', ...medium, words: ['Sandra'] },
+  { name: 'minimum-overlap', ...minimum, words: ['Rachel'], touchesBorder: true },
+  { name: 'medium-overlap', ...medium, words: ['Jessica'], touchesBorder: true },
 ]
 
 const stream = (data, attributes = '') =>
   `<< ${attributes} /Length ${data.length} >>\nstream\n${data}\nendstream`
 
 // ASCII only, so offsets are byte offsets even for the incremental update.
-export function fixture({ words, regions, rotation = 0, xmp, history, target = 0, size = 10 }, reference = false) {
+export function fixture({ words, widths, rotation = 0, xmp, history, target = 0, size = 10 }, reference = false) {
   const text = (x, y, value, points = 12) => `BT /F1 ${points} Tf ${x} ${y} Td (${value}) Tj ET`
   // PDFium positions surviving text with cm instead of Td. Poppler rounds them differently.
   const control = reference && words.length
@@ -35,15 +35,15 @@ export function fixture({ words, regions, rotation = 0, xmp, history, target = 0
   let values = words.map((word, i) => text(78, 80 - 24 * i, word))
   if (reference && words.length) {
     // Unclipped page text at the expected Helvetica baseline.
-    const { x, y } = reference === true ? regions[target] : reference
-    values = [text(x, 120 - y - 0.945 * size, label, size)]
+    const baseline = 80 - 24 * target + 0.945 * (12 - size)
+    values = [text(78, baseline, 'person_1', size)]
   }
   const content = [
     control(18, 80, controls[0]),
     control(170, 80, controls[1]),
     control(170, 56, controls[2]),
     ...values,
-    ...regions.map(r => `74 ${120 - r.y - r.height - 2} ${r.width + 4} ${r.height + 4} re S`),
+    ...widths.map((width, i) => `74 ${74 - 24 * i} ${width + 4} 22 re S`),
   ].join('\n')
   const metadata = location => xmp === location ? '/Metadata 13 0 R' : ''
   const objects = [

@@ -6,7 +6,7 @@ import { checkFixture, checkReport, extractPages } from './poppler.mjs'
 import { compact, labelPattern } from '../evaluation.mjs'
 import { reportPdf } from '../fixtures/pdf.mjs'
 import { expectedPages, reports } from '../fixtures/reports.mjs'
-import { cases, controls, fixture } from '../embedpdf/fixtures.mjs'
+import { cleanupCases, controls, fixture, fontXmp, multiline as multilineCase, narrow } from '../fixtures/cleanup.mjs'
 
 const textPosition = { x: 10, y: 90, size: 12 }
 
@@ -38,7 +38,7 @@ function overlappingResult(page) {
 }
 
 const input = await documentWith(textPage('Élodie  Martin\nGlucose 5.2'), textPage('Müller', 90), textPage('Calcium'))
-const multiline = fixture(cases.find(test => test.name === 'multiline'))
+const multiline = fixture(multilineCase)
 const brokenXref = Buffer.from(multiline.toString().replace(/startxref\s+\d+/, 'startxref\n0'))
 const expected = [
   { page: 1, text: 'Élodie Martin\nGlucose 5.2' },
@@ -60,11 +60,11 @@ const scenarios = [
   ['image only', await documentWith(imagePage), unsupported],
   ['mixed pages', await documentWith(textPage('First'), imagePage, textPage('Last')), unsupported],
   ['encrypted', await readFile('../fixtures/encrypted.pdf'), unsupported],
-  ['font XMP', fixture(cases.find(test => test.name === 'font-xmp')), unsupported],
+  ['font XMP', fixture(fontXmp), unsupported],
   ['truncated', input.slice(0, -40), invalid],
   ['broken cross-reference offset', brokenXref, invalid],
   ['invalid Blob', [1, 2, 3], invalid, 'blob'],
-  ['too narrow', fixture(cases.find(test => test.name === 'narrow')), unsupported, 'file', [['Jo']]],
+  ['too narrow', fixture(narrow), unsupported, 'file', [['Jo']]],
   ['overlapping result', await documentWith(overlappingResult), unsupported, 'file', [['Alexandra']]],
   ['corrupt output with matches', multiline, error('VERIFICATION_FAILED'), 'corrupt', [['Alexandra Silverstone']]],
   ['corrupt output without matches', input, error('VERIFICATION_FAILED'), 'corrupt'],
@@ -132,15 +132,7 @@ await withBrowser(async probe => {
   assert.deepEqual(incomplete, error('VERIFICATION_FAILED'))
   console.log('OK original left in second segment')
 
-  const byName = name => cases.find(item => item.name === name)
-  for (const test of [
-    byName('multiline'), byName('second-line'), byName('rotated'), byName('history'), byName('xmp'), byName('page-xmp'),
-    { ...byName('no-match'), xmp: 'catalog', history: true },
-    { ...byName('minimum'), words: ['James'] },
-    { ...byName('medium'), words: ['Sandra'] },
-    { ...byName('minimum'), name: 'minimum-overlap', words: ['Rachel'], touchesBorder: true },
-    { ...byName('medium'), name: 'medium-overlap', words: ['Jessica'], touchesBorder: true },
-  ]) {
+  for (const test of cleanupCases) {
     const { name } = test
     const original = fixture(test)
     const results = await probe(original, 'file', [test.words.length ? [test.words.join(' ')] : []])
