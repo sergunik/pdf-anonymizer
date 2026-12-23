@@ -1,10 +1,11 @@
 {
   "name": "@bioreport/pdf-anonymizer",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "license": "MIT",
   "type": "module",
   "files": [
-    "dist"
+    "dist",
+    "CONTRIBUTING.md"
   ],
   "exports": {
     ".": {

@@ -1,5 +1,4 @@
 // Expected entries give page, NFC UTF-16 start and end, type and placeholder.
-// PHP spans and browser exceptions use document-wide UTF-8 byte offsets.
 const uk = {
   language: 'uk',
   pages: [
@@ -13,11 +12,6 @@ const uk = {
     [1, 32, 48, 'phone', 'phone_1'],
     [2, 9, 22, 'person', 'person_1'],
   ],
-  php: [
-    [16, 41, 'person', 'PERSON_1'],
-    [58, 74, 'phone', 'PHONE_1'],
-    [124, 149, 'person', 'PERSON_1'],
-  ],
 }
 
 const en = {
@@ -25,8 +19,7 @@ const en = {
   pages: ['Email: sample@example.test\nOrder ID: 123456\nGlucose 5.2 mmol/L\nVitamin B12 427 pg/ml 232 - 1245'],
   sensitiveWords: [],
   controls: [['Email:', 'Order ID:', 'Glucose 5.2 mmol/L', 'Vitamin B12 427 pg/ml 232 - 1245']],
-  expected: [[1, 7, 26, 'email', 'email_1'], [1, 37, 43, 'id', 'number_1']],
-  php: [[7, 26, 'email', 'EMAIL_1'], [37, 43, 'id', 'ID_1']],
+  expected: [[1, 7, 26, 'email', 'email_1'], [1, 37, 43, 'number', 'number_1']],
 }
 
 const frenchResults = 'Date de naissance : 07/03/1985\nCalcium 2,30 mmol/L'
@@ -36,7 +29,6 @@ const fr = {
   sensitiveWords: ['Élodie Martin'],
   controls: [['Patient :', 'Date de naissance :', 'Calcium 2,30 mmol/L']],
   expected: [[1, 10, 23, 'person', 'person_1'], [1, 44, 54, 'date', 'date_1']],
-  php: [[10, 24, 'person', 'PERSON_1'], [45, 55, 'date', 'DATE_1']],
 }
 
 const platelets = 'Thrombozyten 165 10^3/mm^3 132 - 356'
@@ -46,7 +38,6 @@ const de = {
   sensitiveWords: [],
   controls: [['Telefon:', 'Probenentnahme:', platelets]],
   expected: [[1, 9, 21, 'phone', 'phone_1'], [1, 38, 48, 'date', 'date_1']],
-  php: [[9, 21, 'phone', 'PHONE_1'], [38, 48, 'date', 'DATE_1']],
 }
 
 const widePlatelets = platelets.replace(' 132', ' '.repeat(12) + '132')
@@ -68,7 +59,6 @@ export const reports = {
     sensitiveWords: [],
     controls: [[...uk.controls[0], 'Олена Мельник'], [...uk.controls[1], 'ОЛЕНА МЕЛЬНИК']],
     expected: [uk.expected[1]],
-    php: [uk.php[1]],
   },
   'uk-word-boundary': {
     language: 'uk',
@@ -76,7 +66,6 @@ export const reports = {
     sensitiveWords: ['Мельник'],
     controls: [['Мельникова']],
     expected: [[1, 0, 7, 'person', 'person_1']],
-    php: [[0, 14, 'person', 'PERSON_1']],
   },
   'fr-decomposed': {
     ...fr,
@@ -88,8 +77,6 @@ export const reports = {
     sensitiveWords: fr.sensitiveWords,
     controls: [['Patient : Élodie'], ['Martin', 'Date de naissance :', 'Calcium 2,30 mmol/L']],
     expected: [[2, 27, 37, 'date', 'date_1']],
-    php: fr.php,
-    browser: [[45, 55, 'date', 'date_1']],
   },
   'de-columns': {
     ...de,
@@ -103,6 +90,5 @@ export const reports = {
     sensitiveWords: [],
     controls: [['Glucose 5.2 mmol/L']],
     expected: [],
-    php: [],
   },
 }

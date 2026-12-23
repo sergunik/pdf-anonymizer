@@ -9,7 +9,7 @@ export interface Match {
   /** Half-open UTF-16 offsets in the NFC page text. */
   readonly start: number
   readonly end: number
-  readonly type: 'email' | 'phone' | 'id' | 'date' | 'person'
+  readonly type: 'email' | 'phone' | 'number' | 'date' | 'person'
 }
 
 export interface Replacement extends Match {
