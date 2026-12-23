@@ -1,6 +1,7 @@
 // Expected entries give page, NFC UTF-16 start and end, type and placeholder.
 // PHP spans and browser exceptions use document-wide UTF-8 byte offsets.
 const uk = {
+  language: 'uk',
   pages: [
     'Пацієнт: Олена Мельник\nТелефон: +380 00 000 0000\nГлюкоза 5,2 ммоль/л',
     'Пацієнт: ОЛЕНА МЕЛЬНИК\nГемоглобін 135 г/л',
@@ -20,6 +21,7 @@ const uk = {
 }
 
 const en = {
+  language: 'en',
   pages: ['Email: sample@example.test\nOrder ID: 123456\nGlucose 5.2 mmol/L\nVitamin B12 427 pg/ml 232 - 1245'],
   sensitiveWords: [],
   controls: [['Email:', 'Order ID:', 'Glucose 5.2 mmol/L', 'Vitamin B12 427 pg/ml 232 - 1245']],
@@ -29,6 +31,7 @@ const en = {
 
 const frenchResults = 'Date de naissance : 07/03/1985\nCalcium 2,30 mmol/L'
 const fr = {
+  language: 'fr',
   pages: [`Patient : Élodie\nMartin\n${frenchResults}`],
   sensitiveWords: ['Élodie Martin'],
   controls: [['Patient :', 'Date de naissance :', 'Calcium 2,30 mmol/L']],
@@ -38,6 +41,7 @@ const fr = {
 
 const platelets = 'Thrombozyten 165 10^3/mm^3 132 - 356'
 const de = {
+  language: 'de',
   pages: [`Telefon: 030 000 0000\nProbenentnahme: 2024-10-02\n${platelets}`],
   sensitiveWords: [],
   controls: [['Telefon:', 'Probenentnahme:', platelets]],
@@ -46,6 +50,16 @@ const de = {
 }
 
 const widePlatelets = platelets.replace(' 132', ' '.repeat(12) + '132')
+
+export function expectedPages({ pages, expected }) {
+  const result = pages.map(text => text.normalize('NFC'))
+  // Apply rightmost replacements first so earlier offsets still refer to the original text.
+  for (const [page, start, end, , label] of expected.toReversed()) {
+    const text = result[page - 1]
+    result[page - 1] = text.slice(0, start) + label + text.slice(end)
+  }
+  return result
+}
 
 export const reports = {
   uk, en, fr, de,
@@ -57,6 +71,7 @@ export const reports = {
     php: [uk.php[1]],
   },
   'uk-word-boundary': {
+    language: 'uk',
     pages: ['Мельник, Мельникова'],
     sensitiveWords: ['Мельник'],
     controls: [['Мельникова']],
@@ -68,6 +83,7 @@ export const reports = {
     pages: [fr.pages[0].normalize('NFD')],
   },
   'fr-page-break': {
+    language: 'fr',
     pages: ['Patient : Élodie', `Martin\n${frenchResults}`],
     sensitiveWords: fr.sensitiveWords,
     controls: [['Patient : Élodie'], ['Martin', 'Date de naissance :', 'Calcium 2,30 mmol/L']],
@@ -82,6 +98,7 @@ export const reports = {
   },
   'de-date-tie': { ...de, sensitiveWords: ['2024-10-02'] },
   'no-matches': {
+    language: 'en',
     pages: ['Glucose 5.2 mmol/L'],
     sensitiveWords: [],
     controls: [['Glucose 5.2 mmol/L']],

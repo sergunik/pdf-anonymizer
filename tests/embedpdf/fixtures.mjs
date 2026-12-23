@@ -35,7 +35,7 @@ export function fixture({ words, regions, rotation = 0, xmp, history, target = 0
   let values = words.map((word, i) => text(78, 80 - 24 * i, word))
   if (reference && words.length) {
     // Unclipped page text at the expected Helvetica baseline.
-    const { x, y } = regions[target]
+    const { x, y } = reference === true ? regions[target] : reference
     values = [text(x, 120 - y - 0.945 * size, label, size)]
   }
   const content = [

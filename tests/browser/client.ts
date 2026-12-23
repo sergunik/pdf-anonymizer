@@ -4,8 +4,9 @@ import {
 } from '@bioreport/pdf-anonymizer'
 import { anonymizePdf } from '../../dist/anonymize.js'
 import { EmbedPdfAdapter } from '../../dist/embedpdf/read.js'
+import type { Replacement } from '../../dist/pdf.js'
 
-type Mode = 'read' | 'map' | 'file' | 'blob' | 'corrupt' | 'substitute'
+type Mode = 'read' | 'map' | 'file' | 'blob' | 'corrupt' | 'parallel' | 'eval'
 
 async function readPdf(input: number[], map = false) {
   const reader = new EmbedPdfAdapter()
@@ -23,41 +24,56 @@ async function readPdf(input: number[], map = false) {
   }
 }
 
+async function unpack(original: Blob, { file, ...stats }: AnonymizeResult) {
+  if (!(file instanceof Blob) || file === original || file.type !== 'application/pdf') {
+    throw new Error('Expected a new PDF Blob')
+  }
+  return { stats, bytes: Array.from(new Uint8Array(await file.arrayBuffer())) }
+}
+
+async function probeWrite(original: Blob, mode: 'eval' | 'corrupt', sensitiveWords: string[], substitute?: number[]) {
+  const adapter = new EmbedPdfAdapter()
+  const write = adapter.write.bind(adapter)
+  let plan: readonly Replacement[] = []
+  adapter.write = async replacements => {
+    plan = replacements
+    const bytes = await write(plan)
+    if (mode === 'eval') return bytes
+    return substitute ? new Uint8Array(substitute) : bytes.slice(0, -40)
+  }
+  const start = performance.now()
+  const result = await anonymizePdf(original, adapter, { sensitiveWords })
+  const ms = performance.now() - start
+  return { plan, ms, ...await unpack(original, result) }
+}
+
 async function probe(input: number[], mode: Mode, dictionaries: string[][] = [[]], substitute?: number[]) {
   const file = new File([new Uint8Array(input)], 'private.pdf', { type: 'application/pdf' })
   const original = mode === 'blob' ? file.slice() : file
   try {
     if (mode === 'read') return (await readPdf(input)).pages
     if (mode === 'map') return await readPdf(input, true)
-    if (mode === 'corrupt' || mode === 'substitute') {
-      const adapter = new EmbedPdfAdapter()
-      const write = adapter.write.bind(adapter)
-      adapter.write = async plan => {
-        const bytes = await write(plan)
-        return substitute ? new Uint8Array(substitute) : bytes.slice(0, -40)
-      }
-      return await anonymizePdf(original, adapter, { sensitiveWords: dictionaries[0] })
+    if (mode === 'corrupt' || mode === 'eval') {
+      return await probeWrite(original, mode, dictionaries[0], substitute)
     }
 
-    const results = []
-    for (const sensitiveWords of dictionaries) {
+    async function processFile(sensitiveWords: string[]) {
       const options: AnonymizeOptions = { sensitiveWords }
       const result: AnonymizeResult = sensitiveWords.length
         ? await anonymize(original, options)
         : await anonymize(original)
-      if (!(result.file instanceof Blob) || result.file === original || result.file.type !== 'application/pdf') {
-        throw new Error('Expected a new PDF Blob')
-      }
-      const { file: copy, ...stats } = result
-      const bytes = Array.from(new Uint8Array(await copy.arrayBuffer()))
+      const { bytes, stats } = await unpack(original, result)
       const { pages } = await readPdf(bytes)
-      results.push({ stats, text: pages.map(page => page.text), bytes })
+      return { stats, text: pages.map(page => page.text), bytes }
     }
+    if (mode === 'parallel') return await Promise.all(dictionaries.map(processFile))
+    const results = []
+    for (const words of dictionaries) results.push(await processFile(words))
     return results
   } catch (error) {
     if (!(error instanceof AnonymizeError)) throw error
     const code: AnonymizeErrorCode = error.code
-    return { code, message: error.message, hasFile: 'file' in error }
+    return { code, message: error.message, hasFile: 'file' in error, hasCause: 'cause' in error }
   } finally {
     const current = new Uint8Array(await original.arrayBuffer())
     if (current.length !== input.length || current.some((byte, i) => byte !== input[i])) {

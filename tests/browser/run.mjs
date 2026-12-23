@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { build } from 'esbuild'
-import { PDFDocument, PDFRawStream, decodePDFRawStream, degrees } from 'pdf-lib'
-import { chromium } from 'playwright'
+import { PDFDocument, degrees } from 'pdf-lib'
+import { withBrowser } from './session.mjs'
+import { checkFixture, checkReport, extractPages } from './poppler.mjs'
+import { compact, labelPattern } from '../evaluation.mjs'
 import { reportPdf } from '../fixtures/pdf.mjs'
-import { reports } from '../fixtures/reports.mjs'
+import { expectedPages, reports } from '../fixtures/reports.mjs'
 import { cases, controls, fixture } from '../embedpdf/fixtures.mjs'
 
 const textPosition = { x: 10, y: 90, size: 12 }
@@ -36,23 +37,6 @@ function overlappingResult(page) {
   page.drawText('5.2', { x: 12, y: 80, size: 12 })
 }
 
-function checkOverlay(pdf, test) {
-  const streams = pdf.context.enumerateIndirectObjects()
-    .map(([, object]) => object)
-    .filter(object => object instanceof PDFRawStream)
-    .map(stream => new TextDecoder().decode(decodePDFRawStream(stream).decode()))
-  const content = streams.join('\n')
-  assert.doesNotMatch(content, /SECRET_|OLD_REVISION/)
-  const overlays = [...content.matchAll(/\/Helv (\d+) Tf\s+([\d.]+) ([\d.]+) Td\s+\(person_1\) Tj/g)]
-  assert.equal(overlays.length, test.words.length ? 1 : 0)
-  if (!overlays.length) return
-  const [, size, x, y] = overlays[0].map(Number)
-  const target = test.regions[test.target ?? 0]
-  assert.equal(size, test.size ?? 10)
-  assert.ok(x >= target.x && x < target.x + target.width)
-  assert.ok(120 - y >= target.y && 120 - y < target.y + target.height)
-}
-
 const input = await documentWith(textPage('Élodie  Martin\nGlucose 5.2'), textPage('Müller', 90), textPage('Calcium'))
 const multiline = fixture(cases.find(test => test.name === 'multiline'))
 const brokenXref = Buffer.from(multiline.toString().replace(/startxref\s+\d+/, 'startxref\n0'))
@@ -61,7 +45,7 @@ const expected = [
   { page: 2, text: 'Müller' },
   { page: 3, text: 'Calcium' },
 ]
-const error = code => ({ code, message: code, hasFile: false })
+const error = code => ({ code, message: code, hasFile: false, hasCause: false })
 const invalid = error('INVALID_PDF')
 const unsupported = error('UNSUPPORTED_PDF')
 const scenarios = [
@@ -86,47 +70,32 @@ const scenarios = [
   ['corrupt output without matches', input, error('VERIFICATION_FAILED'), 'corrupt'],
 ]
 
-const bundle = await build({ entryPoints: ['client.ts'], bundle: true, write: false, format: 'esm' })
-const browser = await chromium.launch()
-try {
-  console.log('Chromium', browser.version())
-  const page = await browser.newPage({ offline: true })
-  await page.route('https://reader.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
-  await page.goto('https://reader.test/')
-  const requests = []
-  let workers = 0
-  page.on('worker', () => workers++)
-  page.on('request', request => requests.push(request.url()))
-  await page.addScriptTag({ type: 'module', content: bundle.outputFiles[0].text })
-  async function probe(bytes, mode, dictionaries, substitute) {
-    const result = await page.evaluate(args => window.probe(...args), [[...bytes], mode, dictionaries, substitute])
-    await Promise.all(page.workers().map(worker => worker.waitForEvent('close', { timeout: 3000 })))
-    return result
-  }
+await withBrowser(async probe => {
   for (const [name, bytes, expected, mode = 'file', dictionaries] of scenarios) {
     const actual = await probe(bytes, mode, dictionaries)
     assert.deepEqual(actual, expected, name)
     console.log('OK', name)
   }
 
-  function checkResult(result, expected) {
-    const { pages, controls, expected: entries } = expected
-    const warnings = entries.length ? ['VISUAL_CODES_NOT_CHECKED'] : ['NO_MATCHES', 'VISUAL_CODES_NOT_CHECKED']
-    assert.deepEqual(result.stats, { pages: pages.length, redactions: entries.length, warnings })
+  function checkResult(result, report) {
+    const pages = expectedPages(report)
+    const redactions = report.expected.length
+    const warnings = redactions ? ['VISUAL_CODES_NOT_CHECKED'] : ['NO_MATCHES', 'VISUAL_CODES_NOT_CHECKED']
+    assert.deepEqual(result.stats, { pages: pages.length, redactions, warnings })
     assert.equal(result.text.length, pages.length)
+    // EmbedPDF may read labels at the end of a page. Poppler checks their order in the layout.
+    const labels = text => (text.match(labelPattern) ?? []).sort()
+    const remaining = text => text.replace(labelPattern, '').replace(/\s/g, '')
     for (const [i, text] of result.text.entries()) {
-      const matches = entries.filter(([page]) => page === i + 1)
-      const labels = /(?:email|number|phone|date|person)_\d+/g
-      assert.deepEqual((text.match(labels) ?? []).sort(), matches.map(entry => entry[4]).sort())
-      let remaining = pages[i].normalize('NFC')
-      for (const [, start, end] of matches.reverse()) {
-        remaining = remaining.slice(0, start) + remaining.slice(end)
-      }
-      assert.equal(text.replace(labels, '').replace(/\s/g, ''), remaining.replace(/\s/g, ''))
-      for (const control of controls[i]) {
+      assert.deepEqual(labels(text), labels(pages[i]))
+      assert.equal(remaining(text), remaining(pages[i]))
+      for (const control of report.controls[i]) {
         assert.ok(text.includes(control.replace(/ +/g, ' ')), 'Missing control: ' + control)
       }
     }
+    const output = Buffer.from(result.bytes)
+    assert.deepEqual(extractPages(output).map(compact), pages.map(compact))
+    return output
   }
 
   const outputs = {}
@@ -134,9 +103,10 @@ try {
     const bytes = await reportPdf(report.pages)
     const results = await probe(bytes, report.sensitiveWords.length ? 'file' : 'blob', [report.sensitiveWords])
     assert.ok(Array.isArray(results), name + ': ' + results.code)
-    checkResult(results[0], report)
+    const output = checkResult(results[0], report)
     outputs[name] = results[0].bytes
-    console.log('OK report', name)
+    const rounding = await checkReport(bytes, output, report)
+    console.log('OK report', name, { rounding })
   }
 
   const repeats = await probe(await reportPdf(reports.uk.pages), 'file', [[], reports.uk.sensitiveWords, []])
@@ -158,45 +128,47 @@ try {
   assert.ok(controls.every(value => partial.text[0].includes(value)))
   console.log('OK unchanged columns after removing only the first name')
 
-  const incomplete = await probe(multiline, 'substitute', [['Alexandra Silverstone']], partial.bytes)
+  const incomplete = await probe(multiline, 'corrupt', [['Alexandra Silverstone']], partial.bytes)
   assert.deepEqual(incomplete, error('VERIFICATION_FAILED'))
   console.log('OK original left in second segment')
 
-  for (const name of ['multiline', 'second-line', 'minimum', 'medium', 'rotated', 'history', 'xmp', 'page-xmp', 'no-match']) {
-    const test = { ...cases.find(item => item.name === name) }
-    // The public API measures the actual glyphs, not the surrounding table cell.
-    if (name === 'minimum') test.words = ['Rachel']
-    if (name === 'medium') test.words = ['Jessica']
-    if (name === 'no-match') Object.assign(test, { xmp: 'catalog', history: true })
-    const results = await probe(fixture(test), 'file', [[test.words.join(' ')]])
+  const byName = name => cases.find(item => item.name === name)
+  for (const test of [
+    byName('multiline'), byName('second-line'), byName('rotated'), byName('history'), byName('xmp'), byName('page-xmp'),
+    { ...byName('no-match'), xmp: 'catalog', history: true },
+    { ...byName('minimum'), words: ['James'] },
+    { ...byName('medium'), words: ['Sandra'] },
+    { ...byName('minimum'), name: 'minimum-overlap', words: ['Rachel'], touchesBorder: true },
+    { ...byName('medium'), name: 'medium-overlap', words: ['Jessica'], touchesBorder: true },
+  ]) {
+    const { name } = test
+    const original = fixture(test)
+    const results = await probe(original, 'file', [test.words.length ? [test.words.join(' ')] : []])
     assert.ok(Array.isArray(results), name + ': ' + results.code)
     const [{ stats, bytes, text: [text] }] = results
     const count = test.words.length ? 1 : 0
     assert.equal(stats.redactions, count)
+    assert.equal(stats.warnings.includes('NO_MATCHES'), count === 0)
     assert.equal(text.match(/person_1/g)?.length ?? 0, count)
     assert.ok(controls.every(value => text.includes(value)))
     assert.ok(test.words.every(word => !text.includes(word)))
-    const output = Buffer.from(bytes).toString('latin1')
-    assert.doesNotMatch(output, /SECRET_|OLD_REVISION|\/Prev\b|\/Metadata\b|\/EmbeddedFiles\b|\/Outlines\b/)
-    assert.equal(output.match(/%%EOF/g)?.length, 1)
-    const pdf = await PDFDocument.load(Uint8Array.from(bytes), { updateMetadata: false })
-    checkOverlay(pdf, test)
-    assert.equal(pdf.getPage(0).getRotation().angle, test.rotation ?? 0)
-    assert.equal(pdf.getPage(0).node.Annots()?.size() ?? 0, 0)
-    assert.equal(pdf.context.lookup(pdf.context.trailerInfo.Info)?.keys().length ?? 0, 0)
+    await checkFixture(original, Buffer.from(bytes), test)
     console.log('OK cleanup', name)
   }
 
   const differentControl = await reportPdf(['Glucose 5.3 mmol/L'])
-  assert.deepEqual(await probe(differentControl, 'substitute', [[]], outputs['no-matches']), error('VERIFICATION_FAILED'))
+  assert.deepEqual(await probe(differentControl, 'corrupt', [[]], outputs['no-matches']), error('VERIFICATION_FAILED'))
   console.log('OK changed control with no matches')
   const otherName = await reportPdf(['Мельник, Мельникова'])
-  assert.deepEqual(await probe(otherName, 'substitute', [['Мельникова']], outputs['uk-word-boundary']), error('VERIFICATION_FAILED'))
+  assert.deepEqual(await probe(otherName, 'corrupt', [['Мельникова']], outputs['uk-word-boundary']), error('VERIFICATION_FAILED'))
   console.log('OK same label at the wrong position')
-  assert.ok(workers > 0)
-  assert.equal(page.workers().length, 0)
-  console.log('Closed workers', workers)
-  assert.deepEqual(requests, [])
-} finally {
-  await browser.close()
-}
+
+  const parallel = await probe(await reportPdf(['Alexandra\nSilverstone']), 'parallel', [['Alexandra'], ['Silverstone']])
+  assert.equal(parallel.length, 2)
+  for (const [index, result] of parallel.entries()) {
+    assert.deepEqual(result.stats, { pages: 1, redactions: 1, warnings: ['VISUAL_CODES_NOT_CHECKED'] })
+    const other = index === 0 ? 'Silverstone' : 'Alexandra'
+    assert.deepEqual(result.text[0].split('\n').sort(), [other, 'person_1'])
+  }
+  console.log('OK parallel dictionaries on one File')
+})
