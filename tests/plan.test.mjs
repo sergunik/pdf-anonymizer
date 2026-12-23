@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildPlan } from '../dist/core/plan.js'
 import { createDictionaryDetector } from '../dist/core/sensitive-words.js'
-import { reports } from './fixtures/reports.mjs'
+import { expectedPages, reports } from './fixtures/reports.mjs'
 
 function plan(pages, words) {
   const input = pages.map((text, index) => ({ page: index + 1, text }))
@@ -10,16 +10,11 @@ function plan(pages, words) {
     [page, start, end, type, placeholder])
 }
 
-for (const [name, { pages, sensitiveWords, expected, controls }] of Object.entries(reports)) {
+for (const [name, report] of Object.entries(reports)) {
   test(`report UTF-16 ranges and control text: ${name}`, () => {
-    const actual = plan(pages, sensitiveWords)
-    assert.deepEqual(actual, expected)
-    const result = pages.map(text => text.normalize('NFC'))
-    for (const [page, start, end, , label] of actual.reverse()) {
-      const text = result[page - 1]
-      result[page - 1] = text.slice(0, start) + label + text.slice(end)
-    }
-    controls.forEach((lines, index) => {
+    assert.deepEqual(plan(report.pages, report.sensitiveWords), report.expected)
+    const result = expectedPages(report)
+    report.controls.forEach((lines, index) => {
       for (const line of lines) assert.ok(result[index].includes(line), line)
     })
   })
