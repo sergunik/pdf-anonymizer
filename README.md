@@ -1,7 +1,7 @@
 # pdf-anonymizer
 Lightweight, browser-based TypeScript library for automatic PDF anonymization and custom sensitive text redaction. Powered by EmbedPDF. No backend, no uploads.
 
-Work in progress. The current build reads and validates PDFs. `anonymize()` rejects without returning a file until redaction and output verification are implemented.
+Work in progress. `anonymize(file, { sensitiveWords: ['Alexandra Silverstone'] })` returns a verified PDF in `result.file` after awaiting the call. Review the copy before sharing. Names outside the dictionary, text in images and visual codes may remain.
 
 Run the tests from the project root with Node.js and npm.
 

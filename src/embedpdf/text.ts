@@ -2,11 +2,17 @@ import { boundaryTextOffset, charMapViolation } from '@embedpdf/engine-core'
 import type { PageLayout, PageTextSnapshot, TextLayout } from '@embedpdf/engine/portable'
 import { requireSupported } from '../errors.js'
 
-function mapGlyphs(snapshot: PageTextSnapshot, layout: TextLayout, size: PageLayout['size']) {
+export interface SourcePage {
+  layout: PageLayout
+  snapshot: PageTextSnapshot
+  characters: (start: number, end: number) => number[]
+}
+
+export function* pageGlyphs(snapshot: PageTextSnapshot, layout: TextLayout, size: PageLayout['size']) {
   const { text, charCount, charMap } = snapshot
+  requireSupported(/[\p{L}\p{N}]/u.test(text))
   requireSupported(layout.charCount === charCount)
   requireSupported(!charMapViolation(charCount, text.length, charMap))
-  const glyphs = new Int32Array(text.length).fill(-1)
   const boxes = new Set<string>()
   let index = 0
   for (const run of layout.runs) {
@@ -26,13 +32,12 @@ function mapGlyphs(snapshot: PageTextSnapshot, layout: TextLayout, size: PageLay
         const key = [x, y, width, height].join(',')
         requireSupported(!boxes.has(key))
         boxes.add(key)
-        glyphs[start] = index
+        yield { index, start, value, rect: glyph.loose, tight: glyph.tight, fontSize: run.fontSize }
       }
       index++
     }
   }
   requireSupported(index === charCount)
-  return glyphs
 }
 
 function sourceBoundaries(source: string, text: string) {
@@ -54,8 +59,8 @@ function sourceBoundaries(source: string, text: string) {
 
 export function mapPageText(snapshot: PageTextSnapshot, layout: TextLayout, size: PageLayout['size']) {
   const source = snapshot.text
-  requireSupported(/[\p{L}\p{N}]/u.test(source))
-  const glyphs = mapGlyphs(snapshot, layout, size)
+  const glyphs = new Int32Array(source.length).fill(-1)
+  for (const { start, index } of pageGlyphs(snapshot, layout, size)) glyphs[start] = index
   const text = source.normalize('NFC')
   const boundaries = sourceBoundaries(source, text)
 
@@ -79,4 +84,24 @@ export function mapPageText(snapshot: PageTextSnapshot, layout: TextLayout, size
   }
 
   return { text, characters }
+}
+
+export type Rect = PageLayout['boxes']['crop']
+
+export function geometry({ size, rotation, boxes, userUnit, pdfCropBox }: PageLayout) {
+  return JSON.stringify({ size, rotation, boxes, userUnit, pdfCropBox })
+}
+
+// PDFium rounds coordinates when rewriting page content.
+export const tolerance = 0.01
+
+export function overlaps(a: Rect, b: Rect) {
+  return a.x < b.x + b.width - tolerance && b.x < a.x + a.width - tolerance
+    && a.y < b.y + b.height - tolerance && b.y < a.y + a.height - tolerance
+}
+
+export function contains(outer: Rect, inner: Rect) {
+  return inner.x >= outer.x - tolerance && inner.y >= outer.y - tolerance
+    && inner.x + inner.width <= outer.x + outer.width + tolerance
+    && inner.y + inner.height <= outer.y + outer.height + tolerance
 }
