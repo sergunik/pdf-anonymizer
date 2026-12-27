@@ -1,4 +1,4 @@
-// Expected entries give page, NFC UTF-16 start and end, type and placeholder.
+// Expected entries give page, NFC UTF-16 start and end, and type.
 const uk = {
   language: 'uk',
   pages: [
@@ -8,9 +8,9 @@ const uk = {
   sensitiveWords: ['Олена Мельник'],
   controls: [['Пацієнт:', 'Телефон:', 'Глюкоза 5,2 ммоль/л'], ['Пацієнт:', 'Гемоглобін 135 г/л']],
   expected: [
-    [1, 9, 22, 'person', 'person_1'],
-    [1, 32, 48, 'phone', 'phone_1'],
-    [2, 9, 22, 'person', 'person_1'],
+    [1, 9, 22, 'person'],
+    [1, 32, 48, 'phone'],
+    [2, 9, 22, 'person'],
   ],
 }
 
@@ -19,7 +19,7 @@ const en = {
   pages: ['Email: sample@example.test\nOrder ID: 123456\nGlucose 5.2 mmol/L\nVitamin B12 427 pg/ml 232 - 1245'],
   sensitiveWords: [],
   controls: [['Email:', 'Order ID:', 'Glucose 5.2 mmol/L', 'Vitamin B12 427 pg/ml 232 - 1245']],
-  expected: [[1, 7, 26, 'email', 'email_1'], [1, 37, 43, 'number', 'number_1']],
+  expected: [[1, 7, 26, 'email'], [1, 37, 43, 'number']],
 }
 
 const frenchResults = 'Date de naissance : 07/03/1985\nCalcium 2,30 mmol/L'
@@ -28,7 +28,7 @@ const fr = {
   pages: [`Patient : Élodie\nMartin\n${frenchResults}`],
   sensitiveWords: ['Élodie Martin'],
   controls: [['Patient :', 'Date de naissance :', 'Calcium 2,30 mmol/L']],
-  expected: [[1, 10, 23, 'person', 'person_1'], [1, 44, 54, 'date', 'date_1']],
+  expected: [[1, 10, 23, 'person'], [1, 44, 54, 'date']],
 }
 
 const platelets = 'Thrombozyten 165 10^3/mm^3 132 - 356'
@@ -37,17 +37,17 @@ const de = {
   pages: [`Telefon: 030 000 0000\nProbenentnahme: 2024-10-02\n${platelets}`],
   sensitiveWords: [],
   controls: [['Telefon:', 'Probenentnahme:', platelets]],
-  expected: [[1, 9, 21, 'phone', 'phone_1'], [1, 38, 48, 'date', 'date_1']],
+  expected: [[1, 9, 21, 'phone'], [1, 38, 48, 'date']],
 }
 
 const widePlatelets = platelets.replace(' 132', ' '.repeat(12) + '132')
 
 export function expectedPages({ pages, expected }) {
   const result = pages.map(text => text.normalize('NFC'))
-  // Apply rightmost replacements first so earlier offsets still refer to the original text.
-  for (const [page, start, end, , label] of expected.toReversed()) {
+  // Remove rightmost matches first to preserve earlier offsets.
+  for (const [page, start, end] of expected.toReversed()) {
     const text = result[page - 1]
-    result[page - 1] = text.slice(0, start) + label + text.slice(end)
+    result[page - 1] = text.slice(0, start) + text.slice(end)
   }
   return result
 }
@@ -65,7 +65,7 @@ export const reports = {
     pages: ['Мельник, Мельникова'],
     sensitiveWords: ['Мельник'],
     controls: [['Мельникова']],
-    expected: [[1, 0, 7, 'person', 'person_1']],
+    expected: [[1, 0, 7, 'person']],
   },
   'fr-decomposed': {
     ...fr,
@@ -76,7 +76,7 @@ export const reports = {
     pages: ['Patient : Élodie', `Martin\n${frenchResults}`],
     sensitiveWords: fr.sensitiveWords,
     controls: [['Patient : Élodie'], ['Martin', 'Date de naissance :', 'Calcium 2,30 mmol/L']],
-    expected: [[2, 27, 37, 'date', 'date_1']],
+    expected: [[2, 27, 37, 'date']],
   },
   'de-columns': {
     ...de,

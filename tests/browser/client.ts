@@ -4,7 +4,7 @@ import {
 } from '@bioreport/pdf-anonymizer'
 import { anonymizePdf } from '../../dist/anonymize.js'
 import { EmbedPdfAdapter } from '../../dist/embedpdf/read.js'
-import type { Replacement } from '../../dist/pdf.js'
+import type { Match } from '../../dist/pdf.js'
 
 type Mode = 'read' | 'map' | 'file' | 'blob' | 'corrupt' | 'parallel' | 'eval'
 
@@ -34,9 +34,9 @@ async function unpack(original: Blob, { file, ...stats }: AnonymizeResult) {
 async function probeWrite(original: Blob, mode: 'eval' | 'corrupt', sensitiveWords: string[], substitute?: number[]) {
   const adapter = new EmbedPdfAdapter()
   const write = adapter.write.bind(adapter)
-  let plan: readonly Replacement[] = []
-  adapter.write = async replacements => {
-    plan = replacements
+  let plan: readonly Match[] = []
+  adapter.write = async matches => {
+    plan = matches
     const bytes = await write(plan)
     if (mode === 'eval') return bytes
     return substitute ? new Uint8Array(substitute) : bytes.slice(0, -40)

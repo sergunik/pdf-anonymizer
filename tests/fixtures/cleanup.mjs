@@ -1,24 +1,28 @@
+import { standardFontMetrics } from '@embedpdf/core-fonts'
+
+const metrics = standardFontMetrics('helvetica')
+
 export const controls = ['Patient:', 'Glucose 5.2 mmol/L', 'Calcium 2.30 mmol/L']
 
 const patient = { words: ['Alexandra'], widths: [88] }
-const minimum = { size: 8, widths: [36] }
-const medium = { size: 9, widths: [40] }
+const small = { widths: [36] }
+const medium = { widths: [40] }
 
-export const narrow = { words: ['Jo'], widths: [18] }
 export const fontXmp = { ...patient, xmp: 'font' }
 export const multiline = { name: 'multiline', words: ['Alexandra', 'Silverstone'], widths: [88, 88] }
 
 export const cleanupCases = [
   multiline,
-  { name: 'second-line', target: 1, words: ['Jo', 'Silverstone'], widths: [18, 88] },
+  { name: 'narrow', words: ['Jo'], widths: [18] },
+  { name: 'second-line', words: ['Jo', 'Silverstone'], widths: [18, 88] },
   { name: 'rotated', ...patient, rotation: 90 },
   { name: 'history', ...patient, history: true },
   { name: 'xmp', ...patient, xmp: 'catalog' },
   { name: 'page-xmp', ...patient, xmp: 'page' },
   { name: 'no-match', words: [], widths: [], xmp: 'catalog', history: true },
-  { name: 'minimum', ...minimum, words: ['James'] },
+  { name: 'small', ...small, words: ['James'] },
   { name: 'medium', ...medium, words: ['Sandra'] },
-  { name: 'minimum-overlap', ...minimum, words: ['Rachel'], touchesBorder: true },
+  { name: 'small-overlap', ...small, words: ['Rachel'], touchesBorder: true },
   { name: 'medium-overlap', ...medium, words: ['Jessica'], touchesBorder: true },
 ]
 
@@ -26,18 +30,19 @@ const stream = (data, attributes = '') =>
   `<< ${attributes} /Length ${data.length} >>\nstream\n${data}\nendstream`
 
 // ASCII only, so offsets are byte offsets even for the incremental update.
-export function fixture({ words, widths, rotation = 0, xmp, history, target = 0, size = 10 }, reference = false) {
-  const text = (x, y, value, points = 12) => `BT /F1 ${points} Tf ${x} ${y} Td (${value}) Tj ET`
+export function fixture({ words, widths, rotation = 0, xmp, history }, reference = false) {
+  const text = (x, y, value) => `BT /F1 12 Tf ${x} ${y} Td (${value}) Tj ET`
   // PDFium positions surviving text with cm instead of Td. Poppler rounds them differently.
   const control = reference && words.length
     ? (x, y, value) => `q 1 0 0 1 ${x} ${y} cm BT /F1 12 Tf (${value}) Tj ET Q`
     : text
-  let values = words.map((word, i) => text(78, 80 - 24 * i, word))
-  if (reference && words.length) {
-    // Unclipped page text at the expected Helvetica baseline.
-    const baseline = 80 - 24 * target + 0.945 * (12 - size)
-    values = [text(78, baseline, 'person_1', size)]
-  }
+  const values = words.map((word, i) => {
+    const y = 80 - 24 * i
+    if (!reference) return text(78, y, word)
+    const width = [...word].reduce((sum, char) => sum + metrics.advance(char.charCodeAt(0)), 0)
+    const rect = `78 ${y + metrics.descent * 0.012} ${width * 0.012} ${(metrics.ascent - metrics.descent) * 0.012} re`
+    return `q ${rect} W n ${rect} f Q`
+  })
   const content = [
     control(18, 80, controls[0]),
     control(170, 80, controls[1]),

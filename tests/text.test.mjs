@@ -1,10 +1,35 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mapPageText } from '../dist/embedpdf/text.js'
+import { intersectsGlyph, mapPageText, overlaps } from '../dist/embedpdf/text.js'
 
 const size = { width: 320, height: 120 }
 const box = index => ({ loose: { x: 10 * index, y: 10, width: 10, height: 12 } })
 const empty = { empty: true }
+
+test('a small side bearing may cross a redaction while the ink stays outside', () => {
+  const region = { x: 67.692626953125, y: 84.48492431640625, width: 58.152008056640625, height: 8.17626953125 }
+  const loose = { ...region, x: 125.79962921142578, width: 2.0349197387695312 }
+  const tight = { x: 126.40718078613281, y: 87.31036376953125, width: 0.7759017944335938, height: 4.83111572265625 }
+  assert.ok(overlaps(region, loose))
+  assert.ok(!overlaps(region, tight))
+  assert.ok(!intersectsGlyph(region, loose, tight))
+})
+
+test('only allow side overlaps up to 0.1 pt with reliable bounds', () => {
+  const region = { x: 10, y: 10, width: 20, height: 10 }
+  const loose = { ...region, x: 29.9, width: 2 }
+  const tight = { x: 30.5, y: 12, width: 1, height: 6 }
+  assert.ok(!intersectsGlyph(region, loose, tight))
+  assert.ok(!intersectsGlyph(region, { ...loose, x: 8.1 }, { ...tight, x: 8.5 }))
+  assert.ok(intersectsGlyph(region, { ...loose, x: 29.89 }, tight))
+  assert.ok(intersectsGlyph(region, { ...loose, x: 8.11 }, { ...tight, x: 8.5 }))
+  assert.ok(intersectsGlyph(region, { ...loose, x: 15, y: 19.95 }, { ...tight, x: 15, y: 21 }))
+  assert.ok(intersectsGlyph(region, { ...loose, x: 31 }, { ...tight, x: 29.9 }))
+  for (const invalid of [undefined, { ...tight, x: 29.95 }, { ...tight, x: 80 },
+    { ...tight, width: 0 }, { ...tight, height: 0 }, { ...tight, x: NaN }, { ...tight, y: Infinity }]) {
+    assert.ok(intersectsGlyph(region, loose, invalid))
+  }
+})
 
 function map(text, glyphs, charMap) {
   const charCount = glyphs.length

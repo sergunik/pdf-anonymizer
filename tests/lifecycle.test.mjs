@@ -20,7 +20,6 @@ for (const [failures, code, calls = fullCycle] of [
   test(`adapter lifecycle on ${outcome}`, async () => {
     const events = []
     const saved = new TextEncoder().encode('output')
-    let written
     function record(operation) {
       events.push(operation)
       if (!failures.includes(operation)) return
@@ -37,12 +36,11 @@ for (const [failures, code, calls = fullCycle] of [
       },
       async write(plan) {
         record('write')
-        written = plan
+        assert.deepEqual(plan, [{ page: 1, start: 0, end: 9, type: 'person' }])
         return saved
       },
-      async verify(bytes, plan) {
+      async verify(bytes) {
         await Promise.resolve()
-        assert.equal(plan, written)
         assert.equal(bytes, saved)
         record('verify')
       },

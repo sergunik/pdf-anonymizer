@@ -27,7 +27,7 @@ export async function anonymizePdf(
     const plan = buildPlan(pages, options?.sensitiveWords)
     const bytes = await adapter.write(plan)
     fallback = 'VERIFICATION_FAILED'
-    await adapter.verify(bytes, plan)
+    await adapter.verify(bytes)
 
     const warnings = ['VISUAL_CODES_NOT_CHECKED']
     if (!plan.length) warnings.unshift('NO_MATCHES')
