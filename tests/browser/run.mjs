@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { PDFDocument, degrees } from 'pdf-lib'
+import { PDFDocument, StandardFonts, degrees } from 'pdf-lib'
 import { withBrowser } from './session.mjs'
-import { checkFixture, checkReport, extractPages } from './poppler.mjs'
-import { compact, labelPattern } from '../evaluation.mjs'
+import { checkFixture, checkReport, extractPages, render } from './poppler.mjs'
+import { compact } from '../evaluation.mjs'
 import { reportPdf } from '../fixtures/pdf.mjs'
 import { expectedPages, reports } from '../fixtures/reports.mjs'
-import { cleanupCases, controls, fixture, fontXmp, multiline as multilineCase, narrow } from '../fixtures/cleanup.mjs'
+import { cleanupCases, controls, fixture, fontXmp, multiline as multilineCase } from '../fixtures/cleanup.mjs'
 
 const textPosition = { x: 10, y: 90, size: 12 }
 
@@ -37,6 +37,26 @@ function overlappingResult(page) {
   page.drawText('5.2', { x: 12, y: 80, size: 12 })
 }
 
+const compactRows = [
+  ['Phone', '+12345678901'], ['Date', '2024-01-02'], ['Date', '2024-02-03'],
+  ['ID', '1234567890'], ['ID', '23456789'], ['ID', '345678'], ['Date', '2024-02-03'],
+]
+
+function compactReport(overlap) {
+  return documentWith(async page => {
+    const font = await page.doc.embedFont(StandardFonts.Helvetica)
+    for (const [i, [field, value]] of compactRows.entries()) {
+      const options = { size: 7, y: 105 - i * 14, font }
+      page.drawText(field, { ...options, x: 10 })
+      page.drawText(value, { ...options, x: 50 })
+      if (i === 0 && overlap !== undefined) {
+        const x = 50 + font.widthOfTextAtSize(value, options.size) - overlap
+        page.drawText(':', { ...options, x })
+      }
+    }
+  })
+}
+
 const input = await documentWith(textPage('Élodie  Martin\nGlucose 5.2'), textPage('Müller', 90), textPage('Calcium'))
 const multiline = fixture(multilineCase)
 const brokenXref = Buffer.from(multiline.toString().replace(/startxref\s+\d+/, 'startxref\n0'))
@@ -64,8 +84,8 @@ const scenarios = [
   ['truncated', input.slice(0, -40), invalid],
   ['broken cross-reference offset', brokenXref, invalid],
   ['invalid Blob', [1, 2, 3], invalid, 'blob'],
-  ['too narrow', fixture(narrow), unsupported, 'file', [['Jo']]],
   ['overlapping result', await documentWith(overlappingResult), unsupported, 'file', [['Alexandra']]],
+  ['substantial side overlap', await compactReport(0.2), unsupported],
   ['corrupt output with matches', multiline, error('VERIFICATION_FAILED'), 'corrupt', [['Alexandra Silverstone']]],
   ['corrupt output without matches', input, error('VERIFICATION_FAILED'), 'corrupt'],
 ]
@@ -77,18 +97,37 @@ await withBrowser(async probe => {
     console.log('OK', name)
   }
 
+  const small = await compactReport(0.045)
+  const [masked] = await probe(small, 'file')
+  assert.equal(masked.stats.pages, 1)
+  assert.equal(masked.stats.redactions, 7)
+  const output = Buffer.from(masked.bytes)
+  for (const [text] of [masked.text, extractPages(output)]) {
+    assert.equal(text.replace(/\s/g, ''), 'Phone:DateDateIDIDIDDate')
+  }
+  // Sample the first 22 pt of every rectangle at the text baseline, at two pixels per point.
+  const pixels = render(output).subarray(-640 * 240)
+  for (const i of compactRows.keys()) {
+    const start = (15 + i * 14) * 2 * 640 + 100
+    assert.deepEqual(pixels.subarray(start, start + 44), Buffer.alloc(44))
+  }
+  const [missing] = await probe(await compactReport(), 'file')
+  assert.deepEqual(await probe(small, 'corrupt', [[]], missing.bytes), error('VERIFICATION_FAILED'))
+  console.log('OK compact report, seven black rectangles and adjacent punctuation')
+
+  const onlyValue = await probe(await documentWith(textPage('123456')), 'eval')
+  assert.equal(onlyValue.stats.redactions, 1)
+  assert.deepEqual(extractPages(Buffer.from(onlyValue.bytes)), [''])
+  console.log('OK fully redacted page')
+
   function checkResult(result, report) {
     const pages = expectedPages(report)
     const redactions = report.expected.length
     const warnings = redactions ? ['VISUAL_CODES_NOT_CHECKED'] : ['NO_MATCHES', 'VISUAL_CODES_NOT_CHECKED']
     assert.deepEqual(result.stats, { pages: pages.length, redactions, warnings })
     assert.equal(result.text.length, pages.length)
-    // EmbedPDF may read labels at the end of a page. Poppler checks their order in the layout.
-    const labels = text => (text.match(labelPattern) ?? []).sort()
-    const remaining = text => text.replace(labelPattern, '').replace(/\s/g, '')
     for (const [i, text] of result.text.entries()) {
-      assert.deepEqual(labels(text), labels(pages[i]))
-      assert.equal(remaining(text), remaining(pages[i]))
+      assert.equal(text.replace(/\s/g, ''), pages[i].replace(/\s/g, ''))
       for (const control of report.controls[i]) {
         assert.ok(text.includes(control.replace(/ +/g, ' ')), 'Missing control: ' + control)
       }
@@ -118,8 +157,8 @@ await withBrowser(async probe => {
   const contexts = await reportPdf(['ID 123456, ID 654321, ID 123456', 'Alexandra\nAlexandra Silverstone'])
   const [context] = await probe(contexts, 'file', [['Alexandra Silverstone']])
   assert.equal(context.stats.redactions, 4)
-  assert.deepEqual(context.text[0].match(/number_\d+/g), ['number_1', 'number_2', 'number_1'])
-  assert.equal(context.text[1], 'Alexandra\nperson_1')
+  assert.equal(compact(context.text[0]), 'ID, ID, ID')
+  assert.equal(context.text[1].trim(), 'Alexandra')
   console.log('OK repeated IDs and a name outside the matched phrase')
 
   const [partial] = await probe(multiline, 'file', [['Alexandra']])
@@ -141,7 +180,7 @@ await withBrowser(async probe => {
     const count = test.words.length ? 1 : 0
     assert.equal(stats.redactions, count)
     assert.equal(stats.warnings.includes('NO_MATCHES'), count === 0)
-    assert.equal(text.match(/person_1/g)?.length ?? 0, count)
+    assert.equal(text.replace(/\s/g, ''), controls.join('').replace(/\s/g, ''))
     assert.ok(controls.every(value => text.includes(value)))
     assert.ok(test.words.every(word => !text.includes(word)))
     await checkFixture(original, Buffer.from(bytes), test)
@@ -153,14 +192,14 @@ await withBrowser(async probe => {
   console.log('OK changed control with no matches')
   const otherName = await reportPdf(['Мельник, Мельникова'])
   assert.deepEqual(await probe(otherName, 'corrupt', [['Мельникова']], outputs['uk-word-boundary']), error('VERIFICATION_FAILED'))
-  console.log('OK same label at the wrong position')
+  console.log('OK wrong word removed')
 
   const parallel = await probe(await reportPdf(['Alexandra\nSilverstone']), 'parallel', [['Alexandra'], ['Silverstone']])
   assert.equal(parallel.length, 2)
   for (const [index, result] of parallel.entries()) {
     assert.deepEqual(result.stats, { pages: 1, redactions: 1, warnings: ['VISUAL_CODES_NOT_CHECKED'] })
     const other = index === 0 ? 'Silverstone' : 'Alexandra'
-    assert.deepEqual(result.text[0].split('\n').sort(), [other, 'person_1'])
+    assert.equal(result.text[0].trim(), other)
   }
   console.log('OK parallel dictionaries on one File')
 })

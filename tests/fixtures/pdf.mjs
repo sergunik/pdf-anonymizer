@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
+import { PDFDocument, clip, endPath, fill, popGraphicsState, pushGraphicsState, rectangle } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 
 const fontBytes = await readFile(new URL(import.meta.resolve('dejavu-fonts-ttf/ttf/DejaVuSans.ttf')))
@@ -25,12 +25,11 @@ function xAfter(text) {
   return layout.x + widths.reduce((sum, width) => sum + width, 0) * layout.size / 1000
 }
 
-// Visual oracle only. Paint the expected spans on the original and draw labels without clipping.
+// Visual oracle only. Paint the expected spans on the original.
 export async function reportReference(input, report) {
   const pdf = await PDFDocument.load(input)
-  const helvetica = await pdf.embedFont(StandardFonts.Helvetica)
   const regions = report.pages.map(() => [])
-  for (const [page, start, end, , label] of report.expected) {
+  for (const [page, start, end] of report.expected) {
     const source = report.pages[page - 1]
     const text = source.normalize('NFC')
     const lines = text.slice(0, start).split('\n')
@@ -39,14 +38,12 @@ export async function reportReference(input, report) {
     for (const [index, part] of text.slice(start, end).split('\n').entries()) {
       const prefix = index === 0 ? lines.at(-1) : ''
       const x = xAfter(prefix)
-      const rect = { x: x - 0.5, y: baseline - 6, width: xAfter(prefix + part) - x + 1, height: 22 }
+      // DejaVu Sans at 16 pt, including the taller precomposed capital É.
+      const height = index === 0 && source[start] === 'É' ? 18.816 : 18.608
+      const rect = { x, y: baseline - 3.76, width: xAfter(prefix + part) - x, height }
       regions[page - 1].push(rect)
-      target.drawRectangle({ ...rect, color: rgb(1, 1, 1) })
-      if (index === 0) {
-        // The precomposed capital É raises the top of the first line by 0.208 pt.
-        const y = baseline + (source[start] === 'É' ? 5.606 : 5.398)
-        target.drawText(label, { x, y, size: 10, font: helvetica })
-      }
+      const box = rectangle(rect.x, rect.y, rect.width, rect.height)
+      target.pushOperators(pushGraphicsState(), box, clip(), endPath(), box, fill(), popGraphicsState())
       baseline -= layout.lineHeight
     }
   }

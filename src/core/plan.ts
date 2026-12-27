@@ -1,4 +1,4 @@
-import type { Match, PageText, Replacement } from '../pdf.js'
+import type { Match, PageText } from '../pdf.js'
 import { detectAutomatic } from './detectors.js'
 import { createDictionaryDetector } from './sensitive-words.js'
 
@@ -32,25 +32,14 @@ function resolveMatches(matches: Match[]): Match[] {
 export function buildPlan(
   pages: readonly PageText[],
   sensitiveWords: readonly string[] = [],
-): readonly Replacement[] {
+): readonly Match[] {
   const detectWords = createDictionaryDetector(sensitiveWords)
-  const placeholders = new Map<string, string>()
-  const counters = { email: 0, phone: 0, number: 0, date: 0, person: 0 }
-  const plan: Replacement[] = []
+  const plan: Match[] = []
 
   for (const { page, text } of [...pages].sort((a, b) => a.page - b.page)) {
     const input = { page, text: text.normalize('NFC') }
     const ranges = resolveMatches([...detectAutomatic(input), ...detectWords(input)])
-    for (const range of ranges) {
-      const key = input.text.slice(range.start, range.end).toLowerCase()
-      let placeholder = placeholders.get(key)
-      if (!placeholder) {
-        const { type } = range
-        placeholder = `${type}_${++counters[type]}`
-        placeholders.set(key, placeholder)
-      }
-      plan.push(Object.freeze({ ...range, placeholder }))
-    }
+    for (const range of ranges) plan.push(Object.freeze(range))
   }
   return Object.freeze(plan)
 }

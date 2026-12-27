@@ -1,78 +1,34 @@
-import { standardFontMetrics } from '@embedpdf/core-fonts'
 import type { DocumentHandle, TextLayout } from '@embedpdf/engine/portable'
-import { AnonymizeError, requireSupported } from '../errors.js'
-import type { Replacement } from '../pdf.js'
-import { contains, geometry, overlaps, pageGlyphs, type Rect, type SourcePage } from './text.js'
-
-const metrics = standardFontMetrics('helvetica')
-
-interface Region {
-  rect: Rect
-  overlay?: { replacement: Replacement, fontSize: number, width: number }
-}
-
-export interface Control {
-  value: string
-  rect: Rect
-}
+import { requireSupported } from '../errors.js'
+import type { Match } from '../pdf.js'
+import { contains, geometry, overlaps, pageControls, type Control, type Rect, type SourcePage } from './text.js'
 
 export interface PageCheck {
   geometry: string
-  regions: Region[]
+  regions: Rect[]
   controls: Control[]
 }
 
-function placeLabel(regions: Region[], replacement: Replacement) {
-  let advance = 0
-  for (const char of replacement.placeholder) {
-    const width = metrics.advance(char.charCodeAt(0))
-    requireSupported(width !== null)
-    advance += width
-  }
-  for (const region of regions) {
-    for (const fontSize of [10, 9, 8]) {
-      const width = advance * fontSize / 1000
-      const height = (metrics.ascent - metrics.descent) * fontSize / 1000
-      if (width <= region.rect.width && height <= region.rect.height) {
-        region.overlay = { replacement, fontSize, width }
-        return
-      }
-    }
-  }
-  throw new AnonymizeError('UNSUPPORTED_PDF')
-}
-
-function preparePage(source: SourcePage, layout: TextLayout, replacements: readonly Replacement[]): PageCheck {
-  const regions: Region[] = []
-  const selected = new Map<number, Region[]>()
+function preparePage(source: SourcePage, layout: TextLayout, matches: readonly Match[]): PageCheck {
+  const regions: Rect[] = []
+  const selected = new Map<number, Rect[]>()
   const bounds = { x: 0, y: 0, ...source.layout.size }
-  for (const replacement of replacements) {
-    const indices = source.characters(replacement.start, replacement.end)
+  for (const match of matches) {
+    const indices = source.characters(match.start, match.end)
     const start = indices[0]
     const end = indices.at(-1)
     requireSupported(start !== undefined && end !== undefined)
-    const segments = layout.segments({ start, count: end - start + 1 })
-    const parts = segments.map(({ rect }) => ({ rect }))
+    const parts = layout.segments({ start, count: end - start + 1 }).map(({ rect }) => rect)
+    requireSupported(parts.length > 0)
     for (const part of parts) {
-      requireSupported(contains(bounds, part.rect))
-      requireSupported(!regions.some(other => overlaps(part.rect, other.rect)))
+      requireSupported(part.width > 0 && part.height > 0 && contains(bounds, part))
+      requireSupported(!regions.some(other => overlaps(part, other)))
       regions.push(part)
     }
-    placeLabel(parts, replacement)
     for (const index of indices) selected.set(index, parts)
   }
 
-  const controls = []
-  for (const { index, value, rect, tight } of pageGlyphs(source.snapshot, layout, source.layout.size)) {
-    if (!value.trim()) continue
-    const parts = selected.get(index)
-    if (parts) {
-      requireSupported(parts.some(part => contains(part.rect, rect)))
-    } else {
-      requireSupported(!regions.some(part => overlaps(part.rect, rect) || (tight && overlaps(part.rect, tight))))
-      controls.push({ value, rect })
-    }
-  }
+  const controls = pageControls(source.snapshot, layout, source.layout.size, regions, selected)
   return { geometry: geometry(source.layout), regions, controls }
 }
 
@@ -84,21 +40,19 @@ export async function clearInfo(doc: DocumentHandle) {
   }
 }
 
-export async function writePages(doc: DocumentHandle, sources: SourcePage[], plan: readonly Replacement[]) {
+export async function writePages(doc: DocumentHandle, sources: SourcePage[], plan: readonly Match[]) {
   const checks: PageCheck[] = []
+  let nextMatch = 0
   for (const source of sources) {
     const page = doc.page(source.layout.ref)
-    const replacements = plan.filter(item => item.page === source.layout.index + 1)
-    const check = preparePage(source, await page.text.layout(), replacements)
+    const start = nextMatch
+    while (plan[nextMatch]?.page === source.layout.index + 1) nextMatch++
+    const check = preparePage(source, await page.text.layout(), plan.slice(start, nextMatch))
     checks.push(check)
     const annotations = []
-    for (const { rect, overlay } of check.regions) {
+    for (const rect of check.regions) {
       const { annotation } = await page.annotations.create({
-        subtype: 'redact', rect, interiorColor: '#ffffff',
-        ...(overlay && {
-          overlayText: overlay.replacement.placeholder, repeat: false,
-          fontFamily: 'helvetica', fontSize: overlay.fontSize,
-        }),
+        subtype: 'redact', rect, interiorColor: '#000000',
       })
       annotations.push(annotation.ref)
     }
@@ -108,6 +62,7 @@ export async function writePages(doc: DocumentHandle, sources: SourcePage[], pla
     }
     for (const { ref } of (await page.annotations.list()).annotations) await page.annotations.delete(ref)
   }
+  requireSupported(nextMatch === plan.length)
   for (const { ref } of (await doc.attachments.list()).attachments) await doc.attachments.delete(ref)
   for (const { ref } of (await doc.outline.get()).items) await doc.outline.delete(ref)
   await clearInfo(doc)

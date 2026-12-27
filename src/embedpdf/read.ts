@@ -1,6 +1,6 @@
 import { EngineError, localEngine, type DocumentHandle } from '@embedpdf/engine/portable'
 import { AnonymizeError, requireSupported } from '../errors.js'
-import type { PageText, PdfAdapter, Replacement } from '../pdf.js'
+import type { Match, PageText, PdfAdapter } from '../pdf.js'
 import { inspectInput, inspectOutput } from './structure.js'
 import { mapPageText, type SourcePage } from './text.js'
 import { clearInfo, writePages, type PageCheck } from './write.js'
@@ -59,7 +59,7 @@ export class EmbedPdfAdapter implements PdfAdapter {
     }
   }
 
-  async write(plan: readonly Replacement[]) {
+  async write(plan: readonly Match[]) {
     requireSupported(this.document !== undefined && this.sources.length === this.pageCount)
     this.checks = await writePages(this.document, this.sources, plan)
     const extracted = await this.document.pages.extract(this.sources.map(page => page.layout.ref))
@@ -71,10 +71,10 @@ export class EmbedPdfAdapter implements PdfAdapter {
     })
   }
 
-  async verify(bytes: Uint8Array<ArrayBuffer>, plan: readonly Replacement[]) {
+  async verify(bytes: Uint8Array<ArrayBuffer>) {
     await inspectOutput(bytes)
     // The worker takes ownership of the buffer. Keep the verified bytes for the Blob.
-    await this.withCopy(bytes.slice(), copy => verifyPages(copy, this.checks, plan))
+    await this.withCopy(bytes.slice(), copy => verifyPages(copy, this.checks))
   }
 
   async close(): Promise<void> {

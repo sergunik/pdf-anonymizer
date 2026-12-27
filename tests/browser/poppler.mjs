@@ -21,7 +21,7 @@ export function extractPages(input) {
     .toString().normalize('NFC').trimEnd().split('\f').map(text => text.trim())
 }
 
-function render(input, page = 1) {
+export function render(input, page = 1) {
   return execFileSync('pdftoppm', ['-hide-annotations', '-gray', '-r', '144', '-f', String(page), '-singlefile', '-'],
     { input, env })
 }
@@ -76,9 +76,7 @@ export async function checkFixture(input, output, test) {
     assert.ok(!text.includes(word) && !content.includes(word), 'Retained ' + word)
   }
   for (const control of controls) assert.ok(text.includes(control))
-  assert.equal(text.match(/person_1/g)?.length ?? 0, test.words.length ? 1 : 0)
-  const labels = [...content.matchAll(/\/Helv (\d+) Tf\s+[\d.]+ [\d.]+ Td\s+\(person_1\) Tj/g)]
-  assert.deepEqual(labels.map(match => Number(match[1])), test.words.length ? [test.size ?? 10] : [])
+  assert.equal(text.replace(/\s/g, ''), controls.join('').replace(/\s/g, ''))
   const reference = render(fixture(test, true))
   const actual = render(output)
   if (test.touchesBorder) {
@@ -89,7 +87,7 @@ export async function checkFixture(input, output, test) {
       assert.ok(x >= 73.5 && x <= right + 0.5 && y >= 23.5 && y <= 46.5 && edge <= 0.5)
     }
   } else {
-    assert.ok(actual.equals(reference), test.name + ': differs from unclipped reference')
+    assert.ok(actual.equals(reference), test.name + ': differs from black rectangle reference')
   }
   assert.equal(actual.equals(render(input)), !test.words.length)
 }
