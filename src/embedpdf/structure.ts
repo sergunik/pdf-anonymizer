@@ -40,7 +40,7 @@ async function load(bytes: Uint8Array) {
   return { pdf, pages, offset }
 }
 
-export async function inspectInput(bytes: Uint8Array): Promise<number> {
+export async function inspectInput(bytes: Uint8Array) {
   const { pdf, pages } = await load(bytes)
   // Extraction drops catalog and page XMP, but can copy metadata inside resources.
   const allowed = new Set<PDFDict>([pdf.catalog, ...pages.map(page => page.node)])
@@ -48,7 +48,7 @@ export async function inspectInput(bytes: Uint8Array): Promise<number> {
     requireSupported(!dict.has(PDFName.of('Metadata')) || allowed.has(dict))
     requireSupported(!dict.has(PDFName.of('PieceInfo')))
   }
-  return pages.length
+  return pdf
 }
 
 export async function inspectOutput(bytes: Uint8Array): Promise<void> {

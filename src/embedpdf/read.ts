@@ -1,6 +1,8 @@
 import { EngineError, localEngine, type DocumentHandle } from '@embedpdf/engine/portable'
+import type { PDFDocument } from 'pdf-lib'
 import { AnonymizeError, requireSupported } from '../errors.js'
 import type { Match, PageText, PdfAdapter } from '../pdf.js'
+import { prepareStrokes } from './strokes.js'
 import { inspectInput, inspectOutput } from './structure.js'
 import { mapPageText, type SourcePage } from './text.js'
 import { clearInfo, writePages, type PageCheck } from './write.js'
@@ -9,7 +11,7 @@ import { verifyPages } from './verify.js'
 export class EmbedPdfAdapter implements PdfAdapter {
   private engine?: ReturnType<typeof localEngine>
   private document?: DocumentHandle
-  private pageCount = 0
+  private input?: PDFDocument
   private sources: SourcePage[] = []
   private checks: PageCheck[] = []
 
@@ -20,7 +22,7 @@ export class EmbedPdfAdapter implements PdfAdapter {
   }
 
   async open(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
-    this.pageCount = await inspectInput(bytes)
+    this.input = await inspectInput(bytes)
     this.engine = localEngine({ defaultFallbackFonts: false })
     try {
       this.document = await this.engine.open({ kind: 'bytes', bytes })
@@ -33,7 +35,7 @@ export class EmbedPdfAdapter implements PdfAdapter {
   async read(): Promise<PageText[]> {
     if (!this.document) throw new AnonymizeError('INVALID_PDF')
     const { pages } = await this.document.pages.list()
-    if (pages.length !== this.pageCount) throw new AnonymizeError('INVALID_PDF')
+    if (pages.length !== this.input?.getPageCount()) throw new AnonymizeError('INVALID_PDF')
     const result: PageText[] = []
     this.sources = []
     for (const [index, layout] of pages.entries()) {
@@ -60,9 +62,15 @@ export class EmbedPdfAdapter implements PdfAdapter {
   }
 
   async write(plan: readonly Match[]) {
-    requireSupported(this.document !== undefined && this.sources.length === this.pageCount)
-    this.checks = await writePages(this.document, this.sources, plan)
-    const extracted = await this.document.pages.extract(this.sources.map(page => page.layout.ref))
+    requireSupported(this.document !== undefined && this.input !== undefined)
+    requireSupported(this.sources.length === this.input.getPageCount())
+    const prepared = await prepareStrokes(this.input, plan)
+    this.input = undefined
+    const redact = async (doc: DocumentHandle) => {
+      this.checks = await writePages(doc, this.sources, plan)
+      return doc.pages.extract(this.sources.map(page => page.layout.ref))
+    }
+    const extracted = prepared ? await this.withCopy(prepared, redact) : await redact(this.document)
     this.sources = []
     return this.withCopy(extracted, async copy => {
       // Extraction generates fresh creator and creation date fields.
@@ -78,6 +86,7 @@ export class EmbedPdfAdapter implements PdfAdapter {
   }
 
   async close(): Promise<void> {
+    this.input = undefined
     this.sources = []
     this.checks = []
     try {
