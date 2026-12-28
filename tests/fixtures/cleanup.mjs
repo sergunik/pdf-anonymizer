@@ -16,6 +16,8 @@ export const cleanupCases = [
   { name: 'narrow', words: ['Jo'], widths: [18] },
   { name: 'second-line', words: ['Jo', 'Silverstone'], widths: [18, 88] },
   { name: 'rotated', ...patient, rotation: 90 },
+  { name: 'scaled text strokes', ...patient, stroked: true },
+  { name: 'scaled text strokes without matches', words: [], widths: [], stroked: true },
   { name: 'history', ...patient, history: true },
   { name: 'xmp', ...patient, xmp: 'catalog' },
   { name: 'page-xmp', ...patient, xmp: 'page' },
@@ -30,7 +32,7 @@ const stream = (data, attributes = '') =>
   `<< ${attributes} /Length ${data.length} >>\nstream\n${data}\nendstream`
 
 // ASCII only, so offsets are byte offsets even for the incremental update.
-export function fixture({ words, widths, rotation = 0, xmp, history }, reference = false) {
+export function fixture({ words, widths, rotation = 0, xmp, history, stroked }, reference = false) {
   const text = (x, y, value) => `BT /F1 12 Tf ${x} ${y} Td (${value}) Tj ET`
   // PDFium positions surviving text with cm instead of Td. Poppler rounds them differently.
   const control = reference && words.length
@@ -45,8 +47,12 @@ export function fixture({ words, widths, rotation = 0, xmp, history }, reference
   })
   const content = [
     control(18, 80, controls[0]),
-    control(170, 80, controls[1]),
-    control(170, 56, controls[2]),
+    stroked
+      ? `q 3.6 w 2 Tr q .0451843 0 0 -.0451843 170 80 cm BT 134 0 0 -134 0 0 Tm /F1 1 Tf (${controls[1]}) Tj ET Q Q`
+      : control(170, 80, controls[1]),
+    stroked
+      ? `q .5 0 0 .5 170 56 cm q .25 0 0 .25 0 0 cm BT /F1 64 Tf 1 Tr [(${controls[2]})] TJ ET Q Q`
+      : control(170, 56, controls[2]),
     ...values,
     ...widths.map((width, i) => `74 ${74 - 24 * i} ${width + 4} 22 re S`),
   ].join('\n')
